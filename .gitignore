@@ -1,0 +1,60 @@
+# --- Python -----------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+pip-wheel-metadata/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Virtual environments --------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+
+# --- IDEs / editores --------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- Sistema operacional ---------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Claude Code -----------------------------------------------------
+.claude/
+memory/
+
+# --- Firmware (binário com licença separada do upstream ExtIO_sddc) --
+# O usuário deve baixar SDDC_FX3.img da release oficial conforme
+# firmware/README.md.  NÃO redistribua o binário neste repositório.
+firmware/*.img
+firmware/*.bin
+firmware/*.hex
+
+# --- Capturas / dados de IQ ------------------------------------------
+*.wav
+*.cu16
+*.cs16
+*.iq
+captures/
+recordings/
+
+# --- Logs ------------------------------------------------------------
+*.log
