@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PyQt5 import QtCore, QtWidgets
 
-from rx888.constants import RFMode
+from rx888.constants import RFMode, R820T2_LNA_GAIN_STEPS
 from rx888.dsp import WINDOW_TYPES
 from rx888.tuner import R820T2_BANDWIDTHS_HZ
 
@@ -34,15 +34,39 @@ class ControlPanel(QtWidgets.QWidget):
     peakHoldToggled = QtCore.pyqtSignal(bool)
     resetPeakRequested = QtCore.pyqtSignal()
 
+    fmAudioToggled = QtCore.pyqtSignal(bool)     # True = start
+    fmVolumeChanged = QtCore.pyqtSignal(float)   # 0.0 – 2.0
+    fmDeemphChanged = QtCore.pyqtSignal(float)   # tc in seconds
+    fmDeviationChanged = QtCore.pyqtSignal(float)  # Hz
+    fmAudioBWChanged = QtCore.pyqtSignal(float)    # Hz (audio LP cutoff)
+    fmSquelchChanged = QtCore.pyqtSignal(float)    # dBFS threshold
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._build_ui()
 
     # ---------------------------------------------------------- UI
     def _build_ui(self) -> None:
-        root = QtWidgets.QVBoxLayout(self)
+        # Minimum width prevents the splitter from compressing the panel
+        self.setMinimumWidth(300)
+
+        # Outer layout: just holds a QScrollArea
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+
+        inner = QtWidgets.QWidget()
+        inner.setMinimumWidth(280)
+        root = QtWidgets.QVBoxLayout(inner)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(6)
+
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
 
         # ------ Connection ----------------------------------------
         gb_conn = QtWidgets.QGroupBox("Dispositivo")
@@ -121,9 +145,9 @@ class ControlPanel(QtWidgets.QWidget):
         # ------ Gain & filtering -----------------------------------
         gb_gain = QtWidgets.QGroupBox("Ganho e filtragem")
         f = QtWidgets.QFormLayout(gb_gain)
-        self.sp_hf_att = QtWidgets.QSpinBox()
-        self.sp_hf_att.setRange(0, 31)
-        self.sp_hf_att.setSuffix(" dB")
+        self.sp_hf_att = QtWidgets.QComboBox()
+        for db in (0, 10, 20):
+            self.sp_hf_att.addItem(f"{db} dB", db)
         f.addRow("Atenuador HF:", self.sp_hf_att)
 
         self.sp_vhf_att = QtWidgets.QSpinBox()
@@ -131,10 +155,11 @@ class ControlPanel(QtWidgets.QWidget):
         self.sp_vhf_att.setSuffix(" dB")
         f.addRow("Atenuador VHF:", self.sp_vhf_att)
 
-        self.sp_tuner_gain = QtWidgets.QSpinBox()
-        self.sp_tuner_gain.setRange(0, 15)
-        self.sp_tuner_gain.setValue(8)
-        f.addRow("Ganho tuner:", self.sp_tuner_gain)
+        self.sp_tuner_gain = QtWidgets.QComboBox()
+        for idx, db in enumerate(R820T2_LNA_GAIN_STEPS):
+            self.sp_tuner_gain.addItem(f"{db} dB  (idx {idx})", idx)
+        self.sp_tuner_gain.setCurrentIndex(8)
+        f.addRow("Ganho tuner (R820T2):", self.sp_tuner_gain)
 
         self.cb_pga = QtWidgets.QCheckBox("Pré-amp HF (~9 dB)")
         self.cb_pga.setChecked(True)
@@ -170,6 +195,75 @@ class ControlPanel(QtWidgets.QWidget):
         f.addRow(peak_h)
         root.addWidget(gb_disp)
 
+        # ------ FM Áudio ------------------------------------------
+        gb_fm = QtWidgets.QGroupBox("FM Áudio (mono)")
+        f = QtWidgets.QFormLayout(gb_fm)
+
+        self.btn_fm = QtWidgets.QPushButton("Ouvir FM")
+        self.btn_fm.setCheckable(True)
+        self.btn_fm.setEnabled(False)
+        f.addRow(self.btn_fm)
+
+        self.sl_volume = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.sl_volume.setRange(0, 200)
+        self.sl_volume.setValue(100)
+        self.sl_volume.setTickPosition(QtWidgets.QSlider.TicksBelow)
+        self.sl_volume.setTickInterval(50)
+        self.lbl_volume = QtWidgets.QLabel("100 %")
+        vol_h = QtWidgets.QHBoxLayout()
+        vol_h.addWidget(self.sl_volume)
+        vol_h.addWidget(self.lbl_volume)
+        f.addRow("Volume:", vol_h)
+
+        self.cb_deemph = QtWidgets.QComboBox()
+        self.cb_deemph.addItem("75 µs  (BR / US)", 75e-6)
+        self.cb_deemph.addItem("50 µs  (Europa)",  50e-6)
+        f.addRow("De-ênfase:", self.cb_deemph)
+
+        # --- Configuração do demodulador / taxa de Nyquist do áudio ---
+        f.addRow(QtWidgets.QLabel("── Configuração do demodulador ──"))
+
+        self.cb_fm_mode = QtWidgets.QComboBox()
+        self.cb_fm_mode.addItem("WFM — Broadcast (±75 kHz)",  ("wfm", 75_000, 15_000))
+        self.cb_fm_mode.addItem("WFM — Largo     (±100 kHz)", ("wfm", 100_000, 15_000))
+        self.cb_fm_mode.addItem("NFM — Voz        (±5 kHz)",  ("nfm",  5_000,  3_000))
+        self.cb_fm_mode.addItem("NFM — Dados      (±2.5 kHz)",("nfm",  2_500,  2_500))
+        f.addRow("Modo FM:", self.cb_fm_mode)
+
+        self.sp_fm_dev = QtWidgets.QSpinBox()
+        self.sp_fm_dev.setRange(1, 200)
+        self.sp_fm_dev.setValue(75)
+        self.sp_fm_dev.setSuffix(" kHz")
+        self.sp_fm_dev.setToolTip(
+            "Desvio de pico do sinal FM.\n"
+            "WFM broadcast = 75 kHz  |  NFM voz = 5 kHz")
+        f.addRow("Desvio FM:", self.sp_fm_dev)
+
+        self.sp_audio_bw = QtWidgets.QSpinBox()
+        self.sp_audio_bw.setRange(1, 20)
+        self.sp_audio_bw.setValue(15)
+        self.sp_audio_bw.setSuffix(" kHz")
+        self.sp_audio_bw.setToolTip(
+            "Frequência de corte do filtro de áudio (Nyquist do áudio).\n"
+            "Valores maiores = mais brilho/ruído; menores = mais grave/limpo.\n"
+            "WFM = 15 kHz  |  NFM voz = 3 kHz")
+        f.addRow("Corte áudio (Nyquist):", self.sp_audio_bw)
+
+        self.sp_squelch = QtWidgets.QSpinBox()
+        self.sp_squelch.setRange(-100, 0)
+        self.sp_squelch.setValue(-70)
+        self.sp_squelch.setSuffix(" dBFS")
+        self.sp_squelch.setToolTip(
+            "Supressor de ruído (squelch): silencia quando\n"
+            "a potência do sinal IF cai abaixo deste limiar.\n"
+            "0 dBFS = sempre silencioso | -100 dBFS = squelch desligado")
+        f.addRow("Squelch:", self.sp_squelch)
+
+        root.addWidget(gb_fm)
+
+        self.btn_debug = QtWidgets.QPushButton("Debug (print config)")
+        root.addWidget(self.btn_debug)
+
         root.addStretch(1)
 
         self._wire_signals()
@@ -200,9 +294,11 @@ class ControlPanel(QtWidgets.QWidget):
         self.cb_window.currentTextChanged.connect(self.windowChanged.emit)
         self.sp_avg.valueChanged.connect(self.averagesChanged.emit)
 
-        self.sp_hf_att.valueChanged.connect(self.hfAttChanged.emit)
+        self.sp_hf_att.currentIndexChanged.connect(
+            lambda _: self.hfAttChanged.emit(int(self.sp_hf_att.currentData())))
         self.sp_vhf_att.valueChanged.connect(self.vhfAttChanged.emit)
-        self.sp_tuner_gain.valueChanged.connect(self.tunerGainChanged.emit)
+        self.sp_tuner_gain.currentIndexChanged.connect(
+            lambda _: self.tunerGainChanged.emit(int(self.sp_tuner_gain.currentData())))
         self.cb_pga.toggled.connect(self.pgaChanged.emit)
         self.cb_dither.toggled.connect(self.ditherChanged.emit)
         self.cb_rando.toggled.connect(self.randoChanged.emit)
@@ -213,6 +309,18 @@ class ControlPanel(QtWidgets.QWidget):
         self.sp_ymax.valueChanged.connect(self._emit_y)
         self.cb_peak.toggled.connect(self.peakHoldToggled.emit)
         self.btn_reset_peak.clicked.connect(self.resetPeakRequested.emit)
+
+        self.btn_fm.toggled.connect(self._on_fm_toggled)
+        self.sl_volume.valueChanged.connect(self._on_volume_changed)
+        self.cb_deemph.currentIndexChanged.connect(
+            lambda _: self.fmDeemphChanged.emit(float(self.cb_deemph.currentData())))
+        self.cb_fm_mode.currentIndexChanged.connect(self._on_fm_mode_changed)
+        self.sp_fm_dev.valueChanged.connect(
+            lambda v: self.fmDeviationChanged.emit(float(v) * 1e3))
+        self.sp_audio_bw.valueChanged.connect(
+            lambda v: self.fmAudioBWChanged.emit(float(v) * 1e3))
+        self.sp_squelch.valueChanged.connect(
+            lambda v: self.fmSquelchChanged.emit(float(v)))
 
     def _emit_y(self) -> None:
         self.yRangeChanged.emit(float(self.sp_ymin.value()),
@@ -232,3 +340,33 @@ class ControlPanel(QtWidgets.QWidget):
     def set_streaming(self, on: bool) -> None:
         self.btn_start.setEnabled(not on)
         self.btn_stop.setEnabled(on)
+
+    def set_fm_enabled(self, on: bool) -> None:
+        """Enable/disable FM audio button (only valid in VHF mode)."""
+        self.btn_fm.setEnabled(on)
+        if not on and self.btn_fm.isChecked():
+            self.btn_fm.setChecked(False)
+
+    def set_fm_active(self, on: bool) -> None:
+        self.btn_fm.setChecked(on)
+        self.btn_fm.setText("Parar FM" if on else "Ouvir FM")
+
+    def _on_fm_mode_changed(self) -> None:
+        _, dev_hz, bw_hz = self.cb_fm_mode.currentData()
+        # Block spinbox signals so they don't fire twice
+        self.sp_fm_dev.blockSignals(True)
+        self.sp_audio_bw.blockSignals(True)
+        self.sp_fm_dev.setValue(int(dev_hz // 1000))
+        self.sp_audio_bw.setValue(int(bw_hz // 1000))
+        self.sp_fm_dev.blockSignals(False)
+        self.sp_audio_bw.blockSignals(False)
+        self.fmDeviationChanged.emit(float(dev_hz))
+        self.fmAudioBWChanged.emit(float(bw_hz))
+
+    def _on_fm_toggled(self, checked: bool) -> None:
+        self.btn_fm.setText("Parar FM" if checked else "Ouvir FM")
+        self.fmAudioToggled.emit(checked)
+
+    def _on_volume_changed(self, val: int) -> None:
+        self.lbl_volume.setText(f"{val} %")
+        self.fmVolumeChanged.emit(val / 100.0)

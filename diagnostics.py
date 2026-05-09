@@ -11,8 +11,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import libusb_package
 import usb.core
 import usb.util
+
+_BACKEND = libusb_package.get_libusb1_backend()
 
 from rx888.constants import (
     FX3_BOOTLOADER_PIDS, FX3_BOOTLOADER_VID, RX888_PIDS, RX888_VID,
@@ -20,13 +23,7 @@ from rx888.constants import (
 
 
 def check_backend() -> bool:
-    try:
-        backend = usb.backend.libusb1.get_backend()
-    except Exception as e:
-        print(f"[ERRO] libusb1 não pôde ser carregado: {e}")
-        print("       Instale: pip install libusb-package")
-        return False
-    if backend is None:
+    if _BACKEND is None:
         print("[ERRO] Nenhum backend libusb disponível.")
         print("       Tente: pip install libusb-package")
         return False
@@ -37,7 +34,7 @@ def check_backend() -> bool:
 def enumerate_all() -> None:
     print("\n--- Dispositivos USB visíveis ---")
     found = False
-    for d in usb.core.find(find_all=True):
+    for d in usb.core.find(find_all=True, backend=_BACKEND):
         try:
             mfg = usb.util.get_string(d, d.iManufacturer) if d.iManufacturer else ""
             prod = usb.util.get_string(d, d.iProduct) if d.iProduct else ""
@@ -58,14 +55,14 @@ def enumerate_all() -> None:
 def check_rx888() -> int:
     print("\n--- Procurando RX-888 ---")
     for pid in RX888_PIDS:
-        d = usb.core.find(idVendor=RX888_VID, idProduct=pid)
+        d = usb.core.find(idVendor=RX888_VID, idProduct=pid, backend=_BACKEND)
         if d is not None:
             print(f"[OK] RX-888 com firmware carregado encontrado "
                   f"(VID=0x{RX888_VID:04X} PID=0x{pid:04X}).")
             return 0
 
     for pid in FX3_BOOTLOADER_PIDS:
-        d = usb.core.find(idVendor=FX3_BOOTLOADER_VID, idProduct=pid)
+        d = usb.core.find(idVendor=FX3_BOOTLOADER_VID, idProduct=pid, backend=_BACKEND)
         if d is not None:
             print(f"[INFO] FX3 em bootloader (VID=0x{FX3_BOOTLOADER_VID:04X} "
                   f"PID=0x{pid:04X}).")

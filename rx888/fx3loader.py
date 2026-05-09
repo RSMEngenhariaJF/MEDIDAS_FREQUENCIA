@@ -10,9 +10,11 @@ import struct
 import time
 from pathlib import Path
 
+import libusb_package
 import usb.core
 import usb.util
 
+_BACKEND = libusb_package.get_libusb1_backend()
 
 VENDOR_REQ_FW_LOAD = 0xA0
 MAX_WRITE_SIZE = 4096  # bytes per control transfer
@@ -97,7 +99,7 @@ def wait_for_renumeration(vid: int, pids: tuple[int, ...],
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for pid in pids:
-            d = usb.core.find(idVendor=vid, idProduct=pid)
+            d = usb.core.find(idVendor=vid, idProduct=pid, backend=_BACKEND)
             if d is not None:
                 return d
         time.sleep(0.2)

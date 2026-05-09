@@ -28,16 +28,15 @@ class FX3Cmd(IntEnum):
     STARTFX3   = 0xAA  # Start GPIF engine and stream samples to USB EP1
     STOPFX3    = 0xAB  # Stop GPIF engine
     TESTFX3    = 0xAC  # Read device info / sanity check
-    GPIOFX3    = 0xAD  # Set GPIO bitmask on FX3
-    I2CWFX3    = 0xAE  # Write to I2C bus (tuner, Si5351, etc.)
+    GPIOFX3    = 0xAD  # Set GPIO: data=uint16 LE gpio_register
+    I2CWFX3    = 0xAE  # Write to I2C bus
     I2CRFX3    = 0xAF  # Read from I2C bus
     RESETFX3   = 0xB1  # Reset FX3
-    SETARGFX3  = 0xB6  # Set parameter (see ArgID)
-    FREEMEM    = 0xB7
-    SETDDC     = 0xB8  # Configure digital downconverter
-    TUNERINIT  = 0xC0  # Initialise R820T2 tuner
-    TUNERTUNE  = 0xC1  # Tune R820T2 to a given LO frequency (Hz)
-    TUNERSTDBY = 0xC2  # Put R820T2 into standby
+    STARTADC   = 0xB2  # Set ADC sample rate: data=uint32 LE Hz
+    R82XXINIT  = 0xB4  # Initialise R820T2 tuner
+    R82XXTUNE  = 0xB5  # Tune R820T2: data=uint64 LE Hz
+    SETARGFX3  = 0xB6  # Set firmware register: wValue=addr, wIndex=value
+    R82XXSTDBY = 0xB8  # Put R820T2 into standby
 
 
 class GPIO(IntEnum):

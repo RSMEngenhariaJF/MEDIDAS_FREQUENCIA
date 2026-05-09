@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import struct
 
-from .constants import ArgID, FX3Cmd
+from .constants import ArgID, FX3Cmd  # ArgID used by set_bandwidth/set_gain_index
 
 log = logging.getLogger(__name__)
 
@@ -31,33 +31,31 @@ class R820T2Controller:
     def initialise(self) -> None:
         """Power up the tuner.  Must be called before any tune()."""
         log.info("Initialising R820T2 tuner")
-        self.device.vendor_out(FX3Cmd.TUNERINIT)
+        ref_freq = struct.pack("<I", 32_000_000)  # R820T2 reference: 32 MHz
+        self.device.vendor_out(FX3Cmd.R82XXINIT, 0, 0, ref_freq)
         self._initialised = True
 
     def standby(self) -> None:
         if self._initialised:
-            self.device.vendor_out(FX3Cmd.TUNERSTDBY)
+            self.device.vendor_out(FX3Cmd.R82XXSTDBY)
             self._initialised = False
 
     def tune(self, lo_hz: int) -> None:
         if not self._initialised:
             self.initialise()
-        # TUNERTUNE expects the LO frequency split across wValue/wIndex/data.
-        # The SDDC firmware actually reads it from the data payload (u32 LE).
-        payload = struct.pack("<I", int(lo_hz) & 0xFFFFFFFF)
-        self.device.vendor_out(FX3Cmd.TUNERTUNE, 0, 0, payload)
+        payload = struct.pack("<Q", int(lo_hz))
+        self.device.vendor_out(FX3Cmd.R82XXTUNE, 0, 0, payload)
         self._lo_hz = int(lo_hz)
-        # Tell the firmware the same value via SETARGFX3 so internal state is
-        # consistent with what the DDC expects (used by some firmware builds).
-        self.device.set_arg(ArgID.TUNER_FREQ, int(lo_hz))
 
     def lo_hz(self) -> int:
         return self._lo_hz
 
     def set_bandwidth(self, hz: int) -> None:
-        # Snap to the nearest supported value
         bw = min(R820T2_BANDWIDTHS_HZ, key=lambda x: abs(x - hz))
-        self.device.set_arg(ArgID.TUNER_BW, bw)
+        try:
+            self.device.set_arg(ArgID.TUNER_BW, bw)
+        except Exception as e:
+            log.debug("set_bandwidth ignored: %s", e)
         self._bw_hz = bw
 
     def bandwidth_hz(self) -> int:
@@ -65,9 +63,10 @@ class R820T2Controller:
 
     def set_gain_index(self, idx: int) -> None:
         idx = max(0, min(15, int(idx)))
-        # The SDDC firmware accepts a single gain index that selects an
-        # internal LNA + Mixer + VGA combination.
-        self.device.set_arg(ArgID.TUNER_GAIN, idx)
+        try:
+            self.device.set_arg(ArgID.TUNER_GAIN, idx)
+        except Exception as e:
+            log.debug("set_gain_index ignored: %s", e)
         self._gain_idx = idx
 
     def gain_index(self) -> int:

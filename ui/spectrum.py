@@ -42,6 +42,27 @@ class SpectrumWidget(QtWidgets.QWidget):
         self._peak_data: np.ndarray | None = None
         self._show_peak = True
 
+        # Tuned band (blue region — shows currently demodulated channel)
+        self._tuned_region = pg.LinearRegionItem(
+            values=[0, 0],
+            brush=pg.mkBrush(30, 120, 255, 45),
+            pen=pg.mkPen(60, 160, 255, 180, width=1),
+            movable=False,
+        )
+        self._tuned_region.setVisible(False)
+        self._spec_plot.addItem(self._tuned_region)
+
+        self._tuned_line = pg.InfiniteLine(
+            angle=90, movable=False,
+            pen=pg.mkPen(100, 180, 255, 220, width=2),
+        )
+        self._tuned_line.setVisible(False)
+        self._spec_plot.addItem(self._tuned_line)
+
+        self._tuned_label = pg.TextItem(color=(100, 180, 255), anchor=(0.5, 1.0))
+        self._tuned_label.setVisible(False)
+        self._spec_plot.addItem(self._tuned_label)
+
         # Marker
         self._marker = pg.InfiniteLine(angle=90, movable=True,
                                         pen=pg.mkPen("#FFFF00", width=1))
@@ -117,6 +138,9 @@ class SpectrumWidget(QtWidgets.QWidget):
     def set_y_range(self, ymin: float, ymax: float) -> None:
         self._spec_plot.setYRange(ymin, ymax)
 
+    def set_x_range(self, xmin: float, xmax: float) -> None:
+        self._spec_plot.setXRange(xmin, xmax, padding=0.02)
+
     def set_waterfall_levels(self, vmin: float, vmax: float) -> None:
         self._water_min, self._water_max = float(vmin), float(vmax)
 
@@ -137,3 +161,21 @@ class SpectrumWidget(QtWidgets.QWidget):
 
     def set_marker_freq(self, hz: float) -> None:
         self._marker.setValue(hz)
+
+    # ---------------------------------------------------------- tuned band
+    def set_tuned_band(self, center_hz: float, bw_hz: float) -> None:
+        """Show a blue band indicating the currently tuned channel."""
+        lo = center_hz - bw_hz / 2
+        hi = center_hz + bw_hz / 2
+        self._tuned_region.setRegion([lo, hi])
+        self._tuned_region.setVisible(True)
+        self._tuned_line.setValue(center_hz)
+        self._tuned_line.setVisible(True)
+        self._tuned_label.setText(_format_freq_hz(center_hz))
+        self._tuned_label.setPos(center_hz, self._spec_plot.viewRange()[1][1])
+        self._tuned_label.setVisible(True)
+
+    def hide_tuned_band(self) -> None:
+        self._tuned_region.setVisible(False)
+        self._tuned_line.setVisible(False)
+        self._tuned_label.setVisible(False)
